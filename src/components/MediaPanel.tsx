@@ -53,10 +53,21 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 50 ? Volume1 : Volume2;
 
   return (
-    <div className="flex flex-col justify-between h-[100px] w-full">
+    <div className="relative flex flex-col justify-between h-[102px] w-full">
+      {/* Subtle album-art ambient glow (MacBook Dynamic Island / NotchNook style) */}
+      {media.hasMedia && media.thumbnail && (
+        <img
+          src={media.thumbnail}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-2 -left-2 w-24 h-24 rounded-full object-cover blur-2xl opacity-30 scale-110"
+          draggable={false}
+        />
+      )}
+
       {/* Track Artwork + Metadata + Live Equalizer */}
-      <div className="flex items-center gap-3 h-[56px]">
-        <div className="relative w-[54px] h-[54px] rounded-xl overflow-hidden shrink-0 bg-gradient-to-br from-zinc-800 via-zinc-900 to-black ring-1 ring-white/15 flex items-center justify-center shadow-inner">
+      <div className="relative z-10 flex items-center gap-3 h-[58px]">
+        <div className="relative w-[56px] h-[56px] rounded-[13px] overflow-hidden shrink-0 bg-gradient-to-br from-zinc-800 via-zinc-900 to-black ring-1 ring-white/15 flex items-center justify-center shadow-sm">
           {media.hasMedia && media.thumbnail ? (
             <img
               src={media.thumbnail}
@@ -66,7 +77,7 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
             />
           ) : (
             <Disc3
-              className={`w-6 h-6 text-indigo-400/80 ${media.isPlaying ? 'animate-spin' : ''}`}
+              className={`w-6 h-6 text-emerald-400/80 ${media.isPlaying ? 'animate-spin' : ''}`}
               style={{ animationDuration: '6s' }}
             />
           )}
@@ -75,7 +86,7 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
         <div className="flex-1 min-w-0">
           <MarqueeText
             text={media.hasMedia ? media.title : 'Nothing Playing'}
-            className="text-[13px] font-semibold text-white tracking-tight leading-snug"
+            className="text-[13.5px] font-semibold text-white tracking-tight leading-snug"
           />
           <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-zinc-400 truncate">
             <span className="truncate">
@@ -86,7 +97,7 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
             {media.hasMedia && media.sourceApp && (
               <>
                 <span className="text-zinc-600">•</span>
-                <span className="px-1.5 py-[1px] rounded bg-white/[0.08] text-[9.5px] font-medium text-zinc-300 shrink-0">
+                <span className="px-1.5 py-[1px] rounded-md bg-white/[0.08] text-[9.5px] font-medium text-zinc-300 shrink-0">
                   {media.sourceApp}
                 </span>
               </>
@@ -98,13 +109,13 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
           <Equalizer
             isPlaying={media.isPlaying}
             size="md"
-            accentClass={media.isPlaying ? 'bg-indigo-400' : 'bg-zinc-600'}
+            accentClass={media.isPlaying ? 'bg-emerald-400' : 'bg-zinc-600'}
           />
         </div>
       </div>
 
       {/* Transport Buttons + Real-Time System Volume Bar */}
-      <div className="flex items-center justify-between gap-3 h-[34px] pt-1">
+      <div className="relative z-10 flex items-center justify-between gap-3 h-[34px] pt-1">
         <div className="flex items-center gap-1">
           <motion.button
             type="button"
@@ -145,7 +156,7 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
         </div>
 
         {/* Interactive Master Volume Control */}
-        <div className="flex items-center gap-2 w-[155px] bg-white/[0.06] rounded-full px-2.5 py-1.5 border border-white/[0.06]">
+        <div className="flex items-center gap-2 w-[156px] bg-white/[0.06] rounded-full px-2.5 py-1.5 border border-white/[0.06]">
           <button
             type="button"
             onClick={onToggleMute}

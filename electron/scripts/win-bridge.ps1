@@ -10,6 +10,7 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
 $null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime]
 
 $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and
@@ -23,11 +24,92 @@ function Await-WinRT {
     try {
         $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
         $netTask = $asTask.Invoke($null, @($WinRtOp))
-        if ($netTask.Wait(1200)) {
+        if ($netTask.Wait(1500)) {
             return $netTask.Result
         }
     } catch { }
     return $null
+}
+
+function Get-ImageMimeType {
+    param([byte[]]$Bytes, [string]$FallbackContentType)
+    if ($null -ne $Bytes -and $Bytes.Length -ge 12) {
+        if ($Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xD8 -and $Bytes[2] -eq 0xFF) {
+            return "image/jpeg"
+        }
+        if ($Bytes[0] -eq 0x89 -and $Bytes[1] -eq 0x50 -and $Bytes[2] -eq 0x4E -and $Bytes[3] -eq 0x47) {
+            return "image/png"
+        }
+        if ($Bytes[0] -eq 0x47 -and $Bytes[1] -eq 0x49 -and $Bytes[2] -eq 0x46) {
+            return "image/gif"
+        }
+        if ($Bytes[0] -eq 0x52 -and $Bytes[1] -eq 0x49 -and $Bytes[2] -eq 0x46 -and $Bytes[3] -eq 0x46 -and
+            $Bytes[8] -eq 0x57 -and $Bytes[9] -eq 0x45 -and $Bytes[10] -eq 0x42 -and $Bytes[11] -eq 0x50) {
+            return "image/webp"
+        }
+        if ($Bytes[0] -eq 0x42 -and $Bytes[1] -eq 0x4D) {
+            return "image/bmp"
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($FallbackContentType) -and $FallbackContentType.StartsWith("image/")) {
+        return $FallbackContentType
+    }
+    return "image/jpeg"
+}
+
+function Read-ThumbnailDataUrl {
+    param($ThumbRef)
+    if ($null -eq $ThumbRef) { return "" }
+    $ras = Await-WinRT ($ThumbRef.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+    if ($null -eq $ras) { return "" }
+
+    try {
+        $bytes = $null
+        $size = [uint32]$ras.Size
+
+        # Primary: WinRT DataReader directly from IRandomAccessStream (most reliable for Spotify & UWP apps)
+        if ($size -gt 0 -and $size -lt 4194304) {
+            try {
+                $ras.Seek(0)
+                $inputStream = $ras.GetInputStreamAt(0)
+                $reader = New-Object Windows.Storage.Streams.DataReader($inputStream)
+                $loaded = Await-WinRT ($reader.LoadAsync($size)) ([uint32])
+                if ($loaded -gt 0) {
+                    $buf = New-Object byte[] $loaded
+                    $reader.ReadBytes($buf)
+                    $bytes = $buf
+                }
+                $reader.Dispose()
+                $inputStream.Dispose()
+            } catch {
+                $bytes = $null
+            }
+        }
+
+        # Fallback: .NET AsStreamForRead (useful when stream reports Size=0 before reading)
+        if ($null -eq $bytes -or $bytes.Length -eq 0) {
+            try {
+                $ras.Seek(0)
+                $netStream = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($ras)
+                $ms = New-Object System.IO.MemoryStream
+                $netStream.CopyTo($ms)
+                $bytes = $ms.ToArray()
+                $ms.Dispose()
+                $netStream.Dispose()
+            } catch {
+                $bytes = $null
+            }
+        }
+
+        if ($null -ne $bytes -and $bytes.Length -gt 0 -and $bytes.Length -lt 4194304) {
+            $mime = Get-ImageMimeType -Bytes $bytes -FallbackContentType $ras.ContentType
+            return "data:$mime;base64," + [Convert]::ToBase64String($bytes)
+        }
+    } catch {
+    } finally {
+        $ras.Dispose()
+    }
+    return ""
 }
 
 Add-Type -TypeDefinition @"
@@ -222,6 +304,7 @@ function Get-PreferredSession {
 
 $lastTrackKey = ""
 $cachedThumbnail = ""
+$thumbAttempts = 0
 $lastSignature = ""
 $forceEmit = $true
 $tickCount = 0
@@ -344,25 +427,14 @@ while ($true) {
                 if ($trackKey -ne $lastTrackKey) {
                     $lastTrackKey = $trackKey
                     $cachedThumbnail = ""
+                    $thumbAttempts = 0
+                }
+
+                # Retry fetching thumbnail up to 16 ticks (~4s) because Spotify attaches cover art asynchronously after Title
+                if ([string]::IsNullOrEmpty($cachedThumbnail) -and $thumbAttempts -lt 16) {
+                    $thumbAttempts++
                     if ($null -ne $props.Thumbnail) {
-                        $ras = Await-WinRT ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
-                        if ($null -ne $ras) {
-                            try {
-                                $mime = if ($ras.ContentType) { $ras.ContentType } else { "image/png" }
-                                $netStream = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($ras)
-                                $ms = New-Object System.IO.MemoryStream
-                                $netStream.CopyTo($ms)
-                                $bytes = $ms.ToArray()
-                                $ms.Dispose()
-                                $netStream.Dispose()
-                                if ($bytes.Length -gt 0 -and $bytes.Length -lt 2097152) {
-                                    $cachedThumbnail = "data:$mime;base64," + [Convert]::ToBase64String($bytes)
-                                }
-                            } catch {
-                            } finally {
-                                $ras.Dispose()
-                            }
-                        }
+                        $cachedThumbnail = Read-ThumbnailDataUrl -ThumbRef $props.Thumbnail
                     }
                 }
             }
@@ -372,6 +444,7 @@ while ($true) {
     if (-not $hasMedia) {
         $lastTrackKey = ""
         $cachedThumbnail = ""
+        $thumbAttempts = 0
     }
 
     $thumbFlag = if ($cachedThumbnail.Length -gt 0) { $cachedThumbnail.Length } else { 0 }

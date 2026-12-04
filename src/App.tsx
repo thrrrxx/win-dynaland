@@ -167,10 +167,12 @@ export const App: React.FC = () => {
           value: incoming.brightness
         });
       }
-      // 4. New song started playing
+      // 4. New song started playing (or album art just arrived for active toast)
       else {
         const prevTrackKey = `${prev.media.sourceApp}|${prev.media.title}|${prev.media.artist}`;
         const nextTrackKey = `${incoming.media.sourceApp}|${incoming.media.title}|${incoming.media.artist}`;
+        const thumbArrived = !prev.media.thumbnail && Boolean(incoming.media.thumbnail);
+
         if (
           incoming.media.hasMedia &&
           incoming.media.isPlaying &&
@@ -182,6 +184,12 @@ export const App: React.FC = () => {
             subtitle: incoming.media.artist || incoming.media.sourceApp,
             thumbnail: incoming.media.thumbnail
           });
+        } else if (thumbArrived && incoming.media.isPlaying) {
+          setToast((current) =>
+            current && current.kind === 'song' && current.title === incoming.media.title
+              ? { ...current, thumbnail: incoming.media.thumbnail }
+              : current
+          );
         }
       }
 
@@ -211,7 +219,7 @@ export const App: React.FC = () => {
     };
   }, [triggerToast]);
 
-  // Precision Smart Click-Through hit-testing against live animated pill bounds
+  // Precision Smart Click-Through hit-testing against live animated notch bounds
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       const el = pillRef.current;
@@ -330,8 +338,14 @@ export const App: React.FC = () => {
         ? 'rounded-b-[24px] rounded-t-none'
         : 'rounded-[24px]'
       : isFlushTop
-        ? 'rounded-b-2xl rounded-t-none'
+        ? 'rounded-b-[15px] rounded-t-none'
         : 'rounded-2xl';
+
+  // Tight, realistic MacBook notch elevation shadow (no distant bloom)
+  const shadowClass =
+    mode === 'expanded'
+      ? 'shadow-[0_6px_14px_rgba(0,0,0,0.5)]'
+      : 'shadow-[0_2px_6px_rgba(0,0,0,0.42)]';
 
   if (!settings.visible) {
     return null;
@@ -348,7 +362,6 @@ export const App: React.FC = () => {
     <div className="w-full h-full flex justify-center items-start bg-transparent pointer-events-none">
       <motion.div
         ref={pillRef}
-        layout
         initial={false}
         animate={{
           width: targetSize.width,
@@ -367,312 +380,349 @@ export const App: React.FC = () => {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        style={{ backgroundColor: '#000000' }}
-        className={`pointer-events-auto relative overflow-hidden bg-black text-white ${cornerClass} border-x border-b border-white/[0.11] ${
-          isFlushTop ? '' : 'border-t'
-        } shadow-[0_10px_28px_rgba(0,0,0,0.65)]`}
+        className="pointer-events-auto relative overflow-visible"
       >
-        <AnimatePresence mode="wait" initial={false}>
-          {/* 1. IDLE STATE (130px x 32px) */}
-          {mode === 'idle' && (
-            <motion.div
-              key="idle"
-              initial={{ opacity: 0, scale: 0.94 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.94 }}
-              transition={{ duration: 0.14 }}
-              className="w-full h-full px-3 flex items-center justify-between"
+        {/* MacBook Pro Concave Top "Ears" when flush against top screen edge */}
+        {isFlushTop && (
+          <>
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 -left-[10px]"
             >
-              {sysState.media.hasMedia && sysState.media.isPlaying ? (
-                <>
-                  <div className="w-[18px] h-[18px] rounded-[5px] overflow-hidden bg-zinc-800 ring-1 ring-white/15 flex items-center justify-center shrink-0">
-                    {sysState.media.thumbnail ? (
-                      <img
-                        src={sysState.media.thumbnail}
-                        alt=""
-                        className="w-full h-full object-cover"
-                        draggable={false}
-                      />
-                    ) : (
-                      <Disc3 className="w-3 h-3 text-indigo-400" />
-                    )}
-                  </div>
-                  <Equalizer isPlaying={true} size="sm" accentClass="bg-indigo-400" />
-                </>
-              ) : (
-                <>
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        sysState.hasBattery && sysState.acPlugged
-                          ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]'
-                          : settings.pinnedFiles.length > 0
-                            ? 'bg-indigo-400 shadow-[0_0_6px_rgba(129,140,248,0.8)]'
-                            : 'bg-zinc-500'
-                      }`}
-                    />
-                    {settings.pinnedFiles.length > 0 && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-indigo-300">
-                        <Pin className="w-2.5 h-2.5" />
-                        {settings.pinnedFiles.length}
-                      </span>
-                    )}
-                  </div>
-
-                  <span className="text-[11px] font-medium tracking-tight text-zinc-200 tabular-nums">
-                    {clockText}
-                  </span>
-                </>
-              )}
-            </motion.div>
-          )}
-
-          {/* 2. LIVE ACTIVITY / TOAST STATE (260px x 38px for 2.5s) */}
-          {mode === 'toast' && toast && (
-            <motion.div
-              key={`toast-${toast.kind}`}
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16 }}
-              className="w-full h-full px-3 flex items-center justify-between gap-2.5"
+              <path d="M10 0 L0 0 A10 10 0 0 1 10 10 Z" fill="#000000" />
+            </svg>
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 -right-[10px]"
             >
-              {toast.kind === 'song' && (
-                <>
-                  <div className="w-6 h-6 rounded-md overflow-hidden bg-zinc-800 ring-1 ring-white/15 flex items-center justify-center shrink-0">
-                    {toast.thumbnail ? (
-                      <img
-                        src={toast.thumbnail}
-                        alt=""
-                        className="w-full h-full object-cover"
-                        draggable={false}
-                      />
-                    ) : (
-                      <Disc3 className="w-3.5 h-3.5 text-indigo-400" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[11.5px] font-semibold text-white truncate leading-tight">
-                      {toast.title}
-                    </p>
-                    {toast.subtitle && (
-                      <p className="text-[9.5px] text-zinc-400 truncate leading-tight">
-                        {toast.subtitle}
-                      </p>
-                    )}
-                  </div>
-                  <Equalizer isPlaying={true} size="sm" accentClass="bg-indigo-400" />
-                </>
-              )}
+              <path d="M0 0 L10 0 A10 10 0 0 0 0 10 Z" fill="#000000" />
+            </svg>
+          </>
+        )}
 
-              {toast.kind === 'volume' && (
-                <>
-                  <ToastVolumeIcon className="w-4 h-4 text-white shrink-0" />
-                  <div className="flex-1 h-1.5 rounded-full bg-white/15 overflow-hidden">
-                    <motion.div
-                      className="h-full rounded-full bg-white"
-                      initial={false}
-                      animate={{ width: `${toast.value ?? 0}%` }}
-                      transition={ISLAND_SPRING}
-                    />
-                  </div>
-                  <span className="text-[11px] font-semibold tabular-nums text-zinc-200 w-[34px] text-right shrink-0">
-                    {toast.muted ? 'Mute' : `${toast.value ?? 0}%`}
-                  </span>
-                </>
-              )}
-
-              {toast.kind === 'brightness' && (
-                <>
-                  <Sun className="w-4 h-4 text-amber-300 shrink-0" />
-                  <div className="flex-1 h-1.5 rounded-full bg-white/15 overflow-hidden">
-                    <motion.div
-                      className="h-full rounded-full bg-amber-300"
-                      initial={false}
-                      animate={{ width: `${toast.value ?? 0}%` }}
-                      transition={ISLAND_SPRING}
-                    />
-                  </div>
-                  <span className="text-[11px] font-semibold tabular-nums text-amber-200 w-[34px] text-right shrink-0">
-                    {toast.value ?? 0}%
-                  </span>
-                </>
-              )}
-
-              {toast.kind === 'power' && (
-                <>
-                  {toast.acPlugged ? (
-                    <BatteryCharging className="w-4 h-4 text-emerald-400 shrink-0" />
-                  ) : (
-                    <Battery className="w-4 h-4 text-amber-400 shrink-0" />
-                  )}
-                  <div className="flex-1 flex flex-col gap-1 min-w-0">
-                    <div className="flex items-center justify-between text-[10px] leading-none">
-                      <span
-                        className={
-                          toast.acPlugged
-                            ? 'text-emerald-300 font-medium'
-                            : 'text-amber-300 font-medium'
-                        }
-                      >
-                        {toast.title}
-                      </span>
-                      <span className="tabular-nums font-semibold text-zinc-200">
-                        {toast.value ?? 100}%
-                      </span>
+        {/* Inner Notch Surface */}
+        <div
+          style={{ backgroundColor: '#000000' }}
+          className={`w-full h-full relative overflow-hidden bg-black text-white ${cornerClass} ${shadowClass} ${
+            mode === 'expanded'
+              ? `border-x border-b border-white/[0.08] ${isFlushTop ? '' : 'border-t'}`
+              : ''
+          }`}
+        >
+          <AnimatePresence mode="wait" initial={false}>
+            {/* 1. IDLE STATE (130px x 32px) */}
+            {mode === 'idle' && (
+              <motion.div
+                key="idle"
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.14 }}
+                className="w-full h-full px-3 flex items-center justify-between"
+              >
+                {sysState.media.hasMedia ? (
+                  <>
+                    <div className="w-[18px] h-[18px] rounded-[5px] overflow-hidden bg-zinc-900 ring-1 ring-white/15 flex items-center justify-center shrink-0">
+                      {sysState.media.thumbnail ? (
+                        <img
+                          src={sysState.media.thumbnail}
+                          alt=""
+                          className={`w-full h-full object-cover ${
+                            sysState.media.isPlaying ? '' : 'opacity-65'
+                          }`}
+                          draggable={false}
+                        />
+                      ) : (
+                        <Disc3 className="w-3 h-3 text-emerald-400" />
+                      )}
                     </div>
-                    <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
-                      <motion.div
-                        className={`h-full rounded-full ${
-                          toast.acPlugged ? 'bg-emerald-400' : 'bg-amber-400'
+                    <Equalizer
+                      isPlaying={sysState.media.isPlaying}
+                      size="sm"
+                      accentClass={sysState.media.isPlaying ? 'bg-emerald-400' : 'bg-zinc-500'}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`w-[7px] h-[7px] rounded-full ${
+                          sysState.hasBattery && sysState.acPlugged
+                            ? 'bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.75)]'
+                            : settings.pinnedFiles.length > 0
+                              ? 'bg-indigo-400 shadow-[0_0_5px_rgba(129,140,248,0.75)]'
+                              : 'bg-zinc-600'
                         }`}
+                      />
+                      {settings.pinnedFiles.length > 0 && (
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-indigo-300">
+                          <Pin className="w-2.5 h-2.5" />
+                          {settings.pinnedFiles.length}
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="text-[11px] font-medium tracking-tight text-zinc-200 tabular-nums">
+                      {clockText}
+                    </span>
+                  </>
+                )}
+              </motion.div>
+            )}
+
+            {/* 2. LIVE ACTIVITY / TOAST STATE (260px x 38px for 2.5s) */}
+            {mode === 'toast' && toast && (
+              <motion.div
+                key={`toast-${toast.kind}`}
+                initial={{ opacity: 0, y: -3 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -3 }}
+                transition={{ duration: 0.15 }}
+                className="w-full h-full px-3 flex items-center justify-between gap-2.5"
+              >
+                {toast.kind === 'song' && (
+                  <>
+                    <div className="w-6 h-6 rounded-[6px] overflow-hidden bg-zinc-900 ring-1 ring-white/15 flex items-center justify-center shrink-0">
+                      {toast.thumbnail ? (
+                        <img
+                          src={toast.thumbnail}
+                          alt=""
+                          className="w-full h-full object-cover"
+                          draggable={false}
+                        />
+                      ) : (
+                        <Disc3 className="w-3.5 h-3.5 text-emerald-400" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[11.5px] font-semibold text-white truncate leading-tight">
+                        {toast.title}
+                      </p>
+                      {toast.subtitle && (
+                        <p className="text-[9.5px] text-zinc-400 truncate leading-tight">
+                          {toast.subtitle}
+                        </p>
+                      )}
+                    </div>
+                    <Equalizer isPlaying={true} size="sm" accentClass="bg-emerald-400" />
+                  </>
+                )}
+
+                {toast.kind === 'volume' && (
+                  <>
+                    <ToastVolumeIcon className="w-4 h-4 text-white shrink-0" />
+                    <div className="flex-1 h-1.5 rounded-full bg-white/15 overflow-hidden">
+                      <motion.div
+                        className="h-full rounded-full bg-white"
                         initial={false}
-                        animate={{ width: `${toast.value ?? 100}%` }}
+                        animate={{ width: `${toast.value ?? 0}%` }}
                         transition={ISLAND_SPRING}
                       />
                     </div>
-                  </div>
-                </>
-              )}
-            </motion.div>
-          )}
-
-          {/* 3. HOVER / EXPANDED STATE (380px x 155px) */}
-          {mode === 'expanded' && (
-            <motion.div
-              key="expanded"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="w-full h-full px-3.5 pt-2.5 pb-3 flex flex-col justify-between"
-            >
-              {/* Top Navigation & System Status HUD Strip */}
-              <div className="flex items-center justify-between h-[24px]">
-                <div className="flex items-center gap-1 bg-white/[0.07] p-0.5 rounded-full border border-white/[0.05]">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('media')}
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium transition-colors ${
-                      activeTab === 'media'
-                        ? 'bg-white text-black shadow-sm'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <Music2 className="w-3 h-3" />
-                    Media
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('shelf')}
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium transition-colors ${
-                      activeTab === 'shelf'
-                        ? 'bg-white text-black shadow-sm'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <FolderKanban className="w-3 h-3" />
-                    Shelf
-                    {settings.pinnedFiles.length > 0 && (
-                      <span
-                        className={`px-1 rounded-full text-[9px] font-bold ${
-                          activeTab === 'shelf'
-                            ? 'bg-black/15 text-black'
-                            : 'bg-indigo-500/30 text-indigo-300'
-                        }`}
-                      >
-                        {settings.pinnedFiles.length}
-                      </span>
-                    )}
-                  </button>
-                </div>
-
-                {/* Live Battery & Quick Audio HUD */}
-                <div
-                  onWheel={handleHeaderVolumeWheel}
-                  className="flex items-center gap-2 text-[10.5px] text-zinc-300"
-                >
-                  {sysState.brightness >= 0 && (
-                    <span
-                      className="inline-flex items-center gap-1 text-zinc-400 tabular-nums"
-                      title={`Brightness: ${sysState.brightness}%`}
-                    >
-                      <Sun className="w-3 h-3 text-amber-300/80" />
-                      {sysState.brightness}%
+                    <span className="text-[11px] font-semibold tabular-nums text-zinc-200 w-[34px] text-right shrink-0">
+                      {toast.muted ? 'Mute' : `${toast.value ?? 0}%`}
                     </span>
-                  )}
+                  </>
+                )}
 
-                  {sysState.hasBattery ? (
-                    <div
-                      className="inline-flex items-center gap-1.5 bg-white/[0.06] px-2 py-0.5 rounded-full border border-white/[0.05]"
-                      title={
-                        sysState.acPlugged
-                          ? `Charging (${sysState.batteryPercent}%)`
-                          : `Battery (${sysState.batteryPercent}%)`
-                      }
-                    >
-                      {sysState.acPlugged && (
-                        <Zap className="w-3 h-3 text-emerald-400 fill-emerald-400" />
-                      )}
-                      <div className="w-5 h-2 rounded-[3px] border border-zinc-500 p-[1px] flex items-center">
-                        <div
-                          className={`h-full rounded-[1px] transition-all ${
-                            sysState.acPlugged
-                              ? 'bg-emerald-400'
-                              : sysState.batteryPercent <= 20
-                                ? 'bg-red-400'
-                                : 'bg-zinc-200'
+                {toast.kind === 'brightness' && (
+                  <>
+                    <Sun className="w-4 h-4 text-amber-300 shrink-0" />
+                    <div className="flex-1 h-1.5 rounded-full bg-white/15 overflow-hidden">
+                      <motion.div
+                        className="h-full rounded-full bg-amber-300"
+                        initial={false}
+                        animate={{ width: `${toast.value ?? 0}%` }}
+                        transition={ISLAND_SPRING}
+                      />
+                    </div>
+                    <span className="text-[11px] font-semibold tabular-nums text-amber-200 w-[34px] text-right shrink-0">
+                      {toast.value ?? 0}%
+                    </span>
+                  </>
+                )}
+
+                {toast.kind === 'power' && (
+                  <>
+                    {toast.acPlugged ? (
+                      <BatteryCharging className="w-4 h-4 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Battery className="w-4 h-4 text-amber-400 shrink-0" />
+                    )}
+                    <div className="flex-1 flex flex-col gap-1 min-w-0">
+                      <div className="flex items-center justify-between text-[10px] leading-none">
+                        <span
+                          className={
+                            toast.acPlugged
+                              ? 'text-emerald-300 font-medium'
+                              : 'text-amber-300 font-medium'
+                          }
+                        >
+                          {toast.title}
+                        </span>
+                        <span className="tabular-nums font-semibold text-zinc-200">
+                          {toast.value ?? 100}%
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                        <motion.div
+                          className={`h-full rounded-full ${
+                            toast.acPlugged ? 'bg-emerald-400' : 'bg-amber-400'
                           }`}
-                          style={{ width: `${Math.max(8, sysState.batteryPercent)}%` }}
+                          initial={false}
+                          animate={{ width: `${toast.value ?? 100}%` }}
+                          transition={ISLAND_SPRING}
                         />
                       </div>
-                      <span className="tabular-nums font-medium text-[10px]">
-                        {sysState.batteryPercent}%
-                      </span>
                     </div>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 bg-white/[0.06] px-2 py-0.5 rounded-full text-[10px] text-emerald-300">
-                      <Zap className="w-2.5 h-2.5 fill-current" />
-                      AC
-                    </span>
-                  )}
-                </div>
-              </div>
+                  </>
+                )}
+              </motion.div>
+            )}
 
-              {/* Active Panel Body */}
-              {activeTab === 'media' ? (
-                <MediaPanel
-                  media={sysState.media}
-                  volume={sysState.volume}
-                  muted={sysState.muted}
-                  onMediaControl={handleMediaControl}
-                  onVolumeChange={handleVolumeChange}
-                  onToggleMute={handleToggleMute}
-                />
-              ) : (
-                <FileShelf
-                  files={settings.pinnedFiles}
-                  isDraggingOver={isDraggingOver}
-                  onPickFiles={async () => {
-                    const updated = await window.electronAPI.pickShelfFiles();
-                    setSettings((prev) => ({ ...prev, pinnedFiles: updated }));
-                  }}
-                  onRemoveFile={async (filePath) => {
-                    const updated = await window.electronAPI.removeShelfFile(filePath);
-                    setSettings((prev) => ({ ...prev, pinnedFiles: updated }));
-                  }}
-                  onClearFiles={async () => {
-                    const updated = await window.electronAPI.clearShelfFiles();
-                    setSettings((prev) => ({ ...prev, pinnedFiles: updated }));
-                  }}
-                  onOpenFile={(filePath) => window.electronAPI.openShelfFile(filePath)}
-                  onRevealFile={(filePath) => window.electronAPI.revealShelfFile(filePath)}
-                  onStartNativeDrag={(filePath) => window.electronAPI.startFileDrag(filePath)}
-                />
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+            {/* 3. HOVER / EXPANDED STATE (380px x 155px) */}
+            {mode === 'expanded' && (
+              <motion.div
+                key="expanded"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14 }}
+                className="w-full h-full px-3.5 pt-2.5 pb-3 flex flex-col justify-between"
+              >
+                {/* Top Navigation & System Status HUD Strip */}
+                <div className="relative z-10 flex items-center justify-between h-[24px]">
+                  <div className="flex items-center gap-1 bg-white/[0.07] p-0.5 rounded-full border border-white/[0.05]">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('media')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium transition-colors ${
+                        activeTab === 'media'
+                          ? 'bg-white text-black shadow-sm'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <Music2 className="w-3 h-3" />
+                      Now Playing
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('shelf')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium transition-colors ${
+                        activeTab === 'shelf'
+                          ? 'bg-white text-black shadow-sm'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <FolderKanban className="w-3 h-3" />
+                      Tray
+                      {settings.pinnedFiles.length > 0 && (
+                        <span
+                          className={`px-1 rounded-full text-[9px] font-bold ${
+                            activeTab === 'shelf'
+                              ? 'bg-black/15 text-black'
+                              : 'bg-indigo-500/30 text-indigo-300'
+                          }`}
+                        >
+                          {settings.pinnedFiles.length}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Live Battery & Quick Brightness HUD */}
+                  <div
+                    onWheel={handleHeaderVolumeWheel}
+                    className="flex items-center gap-2 text-[10.5px] text-zinc-300"
+                  >
+                    {sysState.brightness >= 0 && (
+                      <span
+                        className="inline-flex items-center gap-1 text-zinc-400 tabular-nums"
+                        title={`Brightness: ${sysState.brightness}%`}
+                      >
+                        <Sun className="w-3 h-3 text-amber-300/80" />
+                        {sysState.brightness}%
+                      </span>
+                    )}
+
+                    {sysState.hasBattery ? (
+                      <div
+                        className="inline-flex items-center gap-1.5 bg-white/[0.06] px-2 py-0.5 rounded-full border border-white/[0.05]"
+                        title={
+                          sysState.acPlugged
+                            ? `Charging (${sysState.batteryPercent}%)`
+                            : `Battery (${sysState.batteryPercent}%)`
+                        }
+                      >
+                        {sysState.acPlugged && (
+                          <Zap className="w-3 h-3 text-emerald-400 fill-emerald-400" />
+                        )}
+                        <div className="w-5 h-2 rounded-[3px] border border-zinc-500 p-[1px] flex items-center">
+                          <div
+                            className={`h-full rounded-[1px] transition-all ${
+                              sysState.acPlugged
+                                ? 'bg-emerald-400'
+                                : sysState.batteryPercent <= 20
+                                  ? 'bg-red-400'
+                                  : 'bg-zinc-200'
+                            }`}
+                            style={{ width: `${Math.max(8, sysState.batteryPercent)}%` }}
+                          />
+                        </div>
+                        <span className="tabular-nums font-medium text-[10px]">
+                          {sysState.batteryPercent}%
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 bg-white/[0.06] px-2 py-0.5 rounded-full text-[10px] text-emerald-300">
+                        <Zap className="w-2.5 h-2.5 fill-current" />
+                        AC
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Active Panel Body */}
+                {activeTab === 'media' ? (
+                  <MediaPanel
+                    media={sysState.media}
+                    volume={sysState.volume}
+                    muted={sysState.muted}
+                    onMediaControl={handleMediaControl}
+                    onVolumeChange={handleVolumeChange}
+                    onToggleMute={handleToggleMute}
+                  />
+                ) : (
+                  <FileShelf
+                    files={settings.pinnedFiles}
+                    isDraggingOver={isDraggingOver}
+                    onPickFiles={async () => {
+                      const updated = await window.electronAPI.pickShelfFiles();
+                      setSettings((prev) => ({ ...prev, pinnedFiles: updated }));
+                    }}
+                    onRemoveFile={async (filePath) => {
+                      const updated = await window.electronAPI.removeShelfFile(filePath);
+                      setSettings((prev) => ({ ...prev, pinnedFiles: updated }));
+                    }}
+                    onClearFiles={async () => {
+                      const updated = await window.electronAPI.clearShelfFiles();
+                      setSettings((prev) => ({ ...prev, pinnedFiles: updated }));
+                    }}
+                    onOpenFile={(filePath) => window.electronAPI.openShelfFile(filePath)}
+                    onRevealFile={(filePath) => window.electronAPI.revealShelfFile(filePath)}
+                    onStartNativeDrag={(filePath) => window.electronAPI.startFileDrag(filePath)}
+                  />
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </motion.div>
     </div>
   );
