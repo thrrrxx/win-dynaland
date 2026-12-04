@@ -16,8 +16,12 @@ const DEFAULT_STATE: SystemState = {
     isPlaying: false,
     title: '',
     artist: '',
+    album: '',
     sourceApp: '',
-    thumbnail: ''
+    thumbnail: '',
+    position: 0,
+    duration: 0,
+    lastUpdatedMs: 0
   }
 };
 
@@ -81,8 +85,12 @@ export class WindowsSystemBridge {
             isPlaying: Boolean(parsed.media?.isPlaying),
             title: parsed.media?.title ?? '',
             artist: parsed.media?.artist ?? '',
+            album: parsed.media?.album ?? '',
             sourceApp: parsed.media?.sourceApp ?? '',
-            thumbnail: parsed.media?.thumbnail ?? ''
+            thumbnail: parsed.media?.thumbnail ?? '',
+            position: typeof parsed.media?.position === 'number' ? parsed.media.position : 0,
+            duration: typeof parsed.media?.duration === 'number' ? parsed.media.duration : 0,
+            lastUpdatedMs: typeof parsed.media?.lastUpdatedMs === 'number' ? parsed.media.lastUpdatedMs : 0
           }
         };
         this.onUpdate(this.latestState);

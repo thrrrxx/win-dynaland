@@ -2,21 +2,22 @@ import React from 'react';
 
 interface EqualizerProps {
   isPlaying: boolean;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   accentClass?: string;
 }
 
 export const Equalizer: React.FC<EqualizerProps> = ({
   isPlaying,
   size = 'sm',
-  accentClass = 'bg-emerald-400'
+  accentClass = 'bg-white'
 }) => {
-  const maxHeight = size === 'sm' ? 13 : 18;
-  const barWidth = size === 'sm' ? 'w-[2.5px]' : 'w-[3px]';
+  const maxHeight = size === 'sm' ? 13 : size === 'lg' ? 22 : 17;
+  const barWidth = size === 'lg' ? 'w-[3px]' : size === 'sm' ? 'w-[2.5px]' : 'w-[2.5px]';
+  const gapClass = size === 'lg' ? 'gap-[3px]' : 'gap-[2.5px]';
 
   return (
     <div
-      className="flex items-center gap-[2.5px] shrink-0"
+      className={`flex items-center ${gapClass} shrink-0`}
       style={{ height: `${maxHeight}px` }}
       aria-label={isPlaying ? 'Audio playing' : 'Audio paused'}
     >
@@ -25,7 +26,7 @@ export const Equalizer: React.FC<EqualizerProps> = ({
           key={idx}
           style={{ height: `${maxHeight}px` }}
           className={`${barWidth} rounded-full ${accentClass} eq-bar ${
-            isPlaying ? `eq-bar-${idx}` : 'eq-bar-paused opacity-55'
+            isPlaying ? `eq-bar-${idx}` : 'eq-bar-paused opacity-45'
           }`}
         />
       ))}

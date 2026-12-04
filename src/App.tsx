@@ -4,9 +4,9 @@ import {
   Battery,
   BatteryCharging,
   Disc3,
-  FolderKanban,
-  Music2,
+  Inbox,
   Pin,
+  Sparkles,
   Sun,
   Volume1,
   Volume2,
@@ -47,8 +47,12 @@ const INITIAL_SYSTEM_STATE: SystemState = {
     isPlaying: false,
     title: '',
     artist: '',
+    album: '',
     sourceApp: '',
-    thumbnail: ''
+    thumbnail: '',
+    position: 0,
+    duration: 0,
+    lastUpdatedMs: 0
   }
 };
 
@@ -167,7 +171,7 @@ export const App: React.FC = () => {
           value: incoming.brightness
         });
       }
-      // 4. New song started playing (or album art just arrived for active toast)
+      // 4. New song started playing (or album art arrived right after title change)
       else {
         const prevTrackKey = `${prev.media.sourceApp}|${prev.media.title}|${prev.media.artist}`;
         const nextTrackKey = `${incoming.media.sourceApp}|${incoming.media.title}|${incoming.media.artist}`;
@@ -341,15 +345,18 @@ export const App: React.FC = () => {
         ? 'rounded-b-[15px] rounded-t-none'
         : 'rounded-2xl';
 
-  // Tight, realistic MacBook notch elevation shadow (no distant bloom)
+  // Tight, minimal shadow hugging the MacBook Notch silhouette
   const shadowClass =
     mode === 'expanded'
-      ? 'shadow-[0_6px_14px_rgba(0,0,0,0.5)]'
-      : 'shadow-[0_2px_6px_rgba(0,0,0,0.42)]';
+      ? 'shadow-[0_4px_10px_rgba(0,0,0,0.42)]'
+      : 'shadow-[0_1px_4px_rgba(0,0,0,0.34)]';
 
   if (!settings.visible) {
     return null;
   }
+
+  const VolumeHeaderIcon =
+    sysState.muted || sysState.volume === 0 ? VolumeX : sysState.volume < 50 ? Volume1 : Volume2;
 
   const ToastVolumeIcon =
     toast?.muted || (toast?.value ?? 0) === 0
@@ -382,26 +389,26 @@ export const App: React.FC = () => {
         onDrop={handleDrop}
         className="pointer-events-auto relative overflow-visible"
       >
-        {/* MacBook Pro Concave Top "Ears" when flush against top screen edge */}
+        {/* MacBook Pro Concave Top "Ears" when flush against top bezel */}
         {isFlushTop && (
           <>
             <svg
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
+              width="12"
+              height="12"
+              viewBox="0 0 12 12"
               aria-hidden="true"
-              className="pointer-events-none absolute top-0 -left-[10px]"
+              className="pointer-events-none absolute top-0 -left-[12px]"
             >
-              <path d="M10 0 L0 0 A10 10 0 0 1 10 10 Z" fill="#000000" />
+              <path d="M12 0 L0 0 A12 12 0 0 1 12 12 Z" fill="#000000" />
             </svg>
             <svg
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
+              width="12"
+              height="12"
+              viewBox="0 0 12 12"
               aria-hidden="true"
-              className="pointer-events-none absolute top-0 -right-[10px]"
+              className="pointer-events-none absolute top-0 -right-[12px]"
             >
-              <path d="M0 0 L10 0 A10 10 0 0 0 0 10 Z" fill="#000000" />
+              <path d="M0 0 L12 0 A12 12 0 0 0 0 12 Z" fill="#000000" />
             </svg>
           </>
         )}
@@ -410,9 +417,7 @@ export const App: React.FC = () => {
         <div
           style={{ backgroundColor: '#000000' }}
           className={`w-full h-full relative overflow-hidden bg-black text-white ${cornerClass} ${shadowClass} ${
-            mode === 'expanded'
-              ? `border-x border-b border-white/[0.08] ${isFlushTop ? '' : 'border-t'}`
-              : ''
+            mode === 'expanded' && !isFlushTop ? 'border border-white/[0.06]' : ''
           }`}
         >
           <AnimatePresence mode="wait" initial={false}>
@@ -428,7 +433,7 @@ export const App: React.FC = () => {
               >
                 {sysState.media.hasMedia ? (
                   <>
-                    <div className="w-[18px] h-[18px] rounded-[5px] overflow-hidden bg-zinc-900 ring-1 ring-white/15 flex items-center justify-center shrink-0">
+                    <div className="w-[18px] h-[18px] rounded-[5px] overflow-hidden bg-zinc-900 ring-1 ring-white/10 flex items-center justify-center shrink-0">
                       {sysState.media.thumbnail ? (
                         <img
                           src={sysState.media.thumbnail}
@@ -445,7 +450,7 @@ export const App: React.FC = () => {
                     <Equalizer
                       isPlaying={sysState.media.isPlaying}
                       size="sm"
-                      accentClass={sysState.media.isPlaying ? 'bg-emerald-400' : 'bg-zinc-500'}
+                      accentClass={sysState.media.isPlaying ? 'bg-white' : 'bg-zinc-500'}
                     />
                   </>
                 ) : (
@@ -454,9 +459,9 @@ export const App: React.FC = () => {
                       <span
                         className={`w-[7px] h-[7px] rounded-full ${
                           sysState.hasBattery && sysState.acPlugged
-                            ? 'bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.75)]'
+                            ? 'bg-emerald-400'
                             : settings.pinnedFiles.length > 0
-                              ? 'bg-indigo-400 shadow-[0_0_5px_rgba(129,140,248,0.75)]'
+                              ? 'bg-indigo-400'
                               : 'bg-zinc-600'
                         }`}
                       />
@@ -488,7 +493,7 @@ export const App: React.FC = () => {
               >
                 {toast.kind === 'song' && (
                   <>
-                    <div className="w-6 h-6 rounded-[6px] overflow-hidden bg-zinc-900 ring-1 ring-white/15 flex items-center justify-center shrink-0">
+                    <div className="w-6 h-6 rounded-[6px] overflow-hidden bg-zinc-900 ring-1 ring-white/10 flex items-center justify-center shrink-0">
                       {toast.thumbnail ? (
                         <img
                           src={toast.thumbnail}
@@ -510,7 +515,7 @@ export const App: React.FC = () => {
                         </p>
                       )}
                     </div>
-                    <Equalizer isPlaying={true} size="sm" accentClass="bg-emerald-400" />
+                    <Equalizer isPlaying={true} size="sm" accentClass="bg-white" />
                   </>
                 )}
 
@@ -594,56 +599,58 @@ export const App: React.FC = () => {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.14 }}
-                className="w-full h-full px-3.5 pt-2.5 pb-3 flex flex-col justify-between"
+                onWheel={handleHeaderVolumeWheel}
+                className="w-full h-full px-4 pt-2.5 pb-3 flex flex-col justify-between"
               >
-                {/* Top Navigation & System Status HUD Strip */}
+                {/* Top Row: NotchNook-style Nook / Tray tabs + Minimal System HUD */}
                 <div className="relative z-10 flex items-center justify-between h-[24px]">
-                  <div className="flex items-center gap-1 bg-white/[0.07] p-0.5 rounded-full border border-white/[0.05]">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setActiveTab('media')}
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-[3px] rounded-full text-[11px] font-medium transition-colors ${
                         activeTab === 'media'
-                          ? 'bg-white text-black shadow-sm'
+                          ? 'bg-white/[0.16] text-white'
                           : 'text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
-                      <Music2 className="w-3 h-3" />
-                      Now Playing
+                      <Sparkles className="w-3 h-3" />
+                      Nook
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab('shelf')}
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-[3px] rounded-full text-[11px] font-medium transition-colors ${
                         activeTab === 'shelf'
-                          ? 'bg-white text-black shadow-sm'
+                          ? 'bg-white/[0.16] text-white'
                           : 'text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
-                      <FolderKanban className="w-3 h-3" />
+                      <Inbox className="w-3 h-3" />
                       Tray
                       {settings.pinnedFiles.length > 0 && (
-                        <span
-                          className={`px-1 rounded-full text-[9px] font-bold ${
-                            activeTab === 'shelf'
-                              ? 'bg-black/15 text-black'
-                              : 'bg-indigo-500/30 text-indigo-300'
-                          }`}
-                        >
+                        <span className="px-1 rounded-full bg-white/20 text-[9px] font-semibold text-white">
                           {settings.pinnedFiles.length}
                         </span>
                       )}
                     </button>
                   </div>
 
-                  {/* Live Battery & Quick Brightness HUD */}
-                  <div
-                    onWheel={handleHeaderVolumeWheel}
-                    className="flex items-center gap-2 text-[10.5px] text-zinc-300"
-                  >
+                  {/* Minimalist System HUD: Volume Mute/Scroll + Brightness + Battery */}
+                  <div className="flex items-center gap-2 text-[10px] text-zinc-300">
+                    <button
+                      type="button"
+                      onClick={handleToggleMute}
+                      className="inline-flex items-center gap-1 text-zinc-400 hover:text-white transition-colors tabular-nums"
+                      title="Click to mute • Scroll wheel anywhere to adjust volume"
+                    >
+                      <VolumeHeaderIcon className="w-3 h-3" />
+                      {sysState.muted ? '0%' : `${sysState.volume}%`}
+                    </button>
+
                     {sysState.brightness >= 0 && (
                       <span
-                        className="inline-flex items-center gap-1 text-zinc-400 tabular-nums"
+                        className="inline-flex items-center gap-0.5 text-zinc-400 tabular-nums"
                         title={`Brightness: ${sysState.brightness}%`}
                       >
                         <Sun className="w-3 h-3 text-amber-300/80" />
@@ -653,7 +660,7 @@ export const App: React.FC = () => {
 
                     {sysState.hasBattery ? (
                       <div
-                        className="inline-flex items-center gap-1.5 bg-white/[0.06] px-2 py-0.5 rounded-full border border-white/[0.05]"
+                        className="inline-flex items-center gap-1 text-zinc-300"
                         title={
                           sysState.acPlugged
                             ? `Charging (${sysState.batteryPercent}%)`
@@ -661,43 +668,19 @@ export const App: React.FC = () => {
                         }
                       >
                         {sysState.acPlugged && (
-                          <Zap className="w-3 h-3 text-emerald-400 fill-emerald-400" />
+                          <Zap className="w-2.5 h-2.5 text-emerald-400 fill-emerald-400" />
                         )}
-                        <div className="w-5 h-2 rounded-[3px] border border-zinc-500 p-[1px] flex items-center">
-                          <div
-                            className={`h-full rounded-[1px] transition-all ${
-                              sysState.acPlugged
-                                ? 'bg-emerald-400'
-                                : sysState.batteryPercent <= 20
-                                  ? 'bg-red-400'
-                                  : 'bg-zinc-200'
-                            }`}
-                            style={{ width: `${Math.max(8, sysState.batteryPercent)}%` }}
-                          />
-                        </div>
-                        <span className="tabular-nums font-medium text-[10px]">
-                          {sysState.batteryPercent}%
-                        </span>
+                        <span className="tabular-nums font-medium">{sysState.batteryPercent}%</span>
                       </div>
                     ) : (
-                      <span className="inline-flex items-center gap-1 bg-white/[0.06] px-2 py-0.5 rounded-full text-[10px] text-emerald-300">
-                        <Zap className="w-2.5 h-2.5 fill-current" />
-                        AC
-                      </span>
+                      <Zap className="w-3 h-3 text-emerald-400 fill-emerald-400" />
                     )}
                   </div>
                 </div>
 
                 {/* Active Panel Body */}
                 {activeTab === 'media' ? (
-                  <MediaPanel
-                    media={sysState.media}
-                    volume={sysState.volume}
-                    muted={sysState.muted}
-                    onMediaControl={handleMediaControl}
-                    onVolumeChange={handleVolumeChange}
-                    onToggleMute={handleToggleMute}
-                  />
+                  <MediaPanel media={sysState.media} onMediaControl={handleMediaControl} />
                 ) : (
                   <FileShelf
                     files={settings.pinnedFiles}

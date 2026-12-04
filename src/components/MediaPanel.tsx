@@ -1,73 +1,90 @@
-import React, { useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import {
-  Disc3,
-  Pause,
-  Play,
-  SkipBack,
-  SkipForward,
-  Volume1,
-  Volume2,
-  VolumeX
-} from 'lucide-react';
+import { Disc3, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { MediaInfo } from '../types/island';
 import { Equalizer } from './Equalizer';
 import { MarqueeText } from './MarqueeText';
 
 interface MediaPanelProps {
   media: MediaInfo;
-  volume: number;
-  muted: boolean;
   onMediaControl: (action: 'playPause' | 'next' | 'prev') => void;
-  onVolumeChange: (vol: number) => void;
-  onToggleMute: () => void;
 }
 
-export const MediaPanel: React.FC<MediaPanelProps> = ({
-  media,
-  volume,
-  muted,
-  onMediaControl,
-  onVolumeChange,
-  onToggleMute
-}) => {
-  const effectiveVolume = muted ? 0 : volume;
+function formatDuration(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
-  const handleSliderPointer = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      onVolumeChange(Math.round(ratio * 100));
-    },
-    [onVolumeChange]
-  );
+const SourceBadge: React.FC<{ sourceApp: string }> = ({ sourceApp }) => {
+  if (!sourceApp) return null;
+  const lower = sourceApp.toLowerCase();
 
-  const handleSliderDrag = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      if (e.buttons !== 1) return;
-      handleSliderPointer(e);
-    },
-    [handleSliderPointer]
-  );
-
-  const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 50 ? Volume1 : Volume2;
+  if (lower.includes('spotify')) {
+    return (
+      <span
+        className="absolute -bottom-1 -right-1 w-[20px] h-[20px] rounded-full bg-[#1DB954] ring-2 ring-black flex items-center justify-center shadow-sm"
+        title="Spotify"
+      >
+        <svg viewBox="0 0 24 24" className="w-3 h-3 fill-black" aria-hidden="true">
+          <path d="M12 1.5C6.2 1.5 1.5 6.2 1.5 12S6.2 22.5 12 22.5 22.5 17.8 22.5 12 17.8 1.5 12 1.5zm4.8 15.1c-.2.3-.6.4-.9.2-2.5-1.5-5.6-1.9-9.3-1-.4.1-.7-.1-.8-.5-.1-.4.1-.7.5-.8 4.1-.9 7.5-.5 10.3 1.2.3.2.4.6.2.9zm1.3-2.9c-.2.4-.7.5-1.1.3-2.9-1.8-7.2-2.3-10.6-1.2-.4.1-.9-.1-1-.5-.1-.4.1-.9.5-1 3.9-1.2 8.7-.6 12 1.4.4.2.5.7.2 1zm.1-3c-3.4-2-9.1-2.2-12.4-1.2-.5.2-1.1-.1-1.2-.6-.2-.5.1-1.1.6-1.2 3.8-1.2 10-1 14 1.4.5.3.6.9.3 1.3-.3.5-.9.6-1.3.3z" />
+        </svg>
+      </span>
+    );
+  }
 
   return (
-    <div className="relative flex flex-col justify-between h-[102px] w-full">
-      {/* Subtle album-art ambient glow (MacBook Dynamic Island / NotchNook style) */}
+    <span
+      className="absolute -bottom-1 -right-1 px-1.5 py-[1px] rounded-full bg-zinc-800 ring-2 ring-black text-[8.5px] font-semibold text-zinc-200 shadow-sm"
+      title={sourceApp}
+    >
+      {sourceApp.slice(0, 6)}
+    </span>
+  );
+};
+
+export const MediaPanel: React.FC<MediaPanelProps> = ({ media, onMediaControl }) => {
+  const [livePosition, setLivePosition] = useState<number>(media.position);
+
+  useEffect(() => {
+    setLivePosition(media.position);
+    if (!media.isPlaying || media.duration <= 0) return;
+
+    const timer = window.setInterval(() => {
+      setLivePosition((prev) => Math.min(media.duration, prev + 0.5));
+    }, 500);
+
+    return () => window.clearInterval(timer);
+  }, [media.position, media.duration, media.isPlaying, media.title]);
+
+  const hasTimeline = media.hasMedia && media.duration > 0;
+  const clampedPos = hasTimeline ? Math.max(0, Math.min(media.duration, livePosition)) : 0;
+  const progressPct = hasTimeline ? (clampedPos / media.duration) * 100 : 0;
+  const remainingSec = hasTimeline ? Math.max(0, media.duration - clampedPos) : 0;
+
+  const subtitle = media.hasMedia
+    ? media.album && media.artist
+      ? `${media.artist} - ${media.album}`
+      : media.artist || media.sourceApp || 'Unknown Artist'
+    : 'Play music on Spotify, Chrome, or Edge';
+
+  return (
+    <div className="relative flex items-center gap-3.5 h-[104px] w-full pt-1">
+      {/* Subtle ambient glow sourced directly from album cover */}
       {media.hasMedia && media.thumbnail && (
         <img
           src={media.thumbnail}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute -top-2 -left-2 w-24 h-24 rounded-full object-cover blur-2xl opacity-30 scale-110"
+          className="pointer-events-none absolute top-1 left-0 w-24 h-24 rounded-full object-cover blur-2xl opacity-30"
           draggable={false}
         />
       )}
 
-      {/* Track Artwork + Metadata + Live Equalizer */}
-      <div className="relative z-10 flex items-center gap-3 h-[58px]">
-        <div className="relative w-[56px] h-[56px] rounded-[13px] overflow-hidden shrink-0 bg-gradient-to-br from-zinc-800 via-zinc-900 to-black ring-1 ring-white/15 flex items-center justify-center shadow-sm">
+      {/* Left: Square Rounded Album Cover + Corner App Badge */}
+      <div className="relative z-10 shrink-0">
+        <div className="w-[74px] h-[74px] rounded-[16px] overflow-hidden bg-zinc-900 ring-1 ring-white/10 flex items-center justify-center">
           {media.hasMedia && media.thumbnail ? (
             <img
               src={media.thumbnail}
@@ -77,52 +94,48 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
             />
           ) : (
             <Disc3
-              className={`w-6 h-6 text-emerald-400/80 ${media.isPlaying ? 'animate-spin' : ''}`}
+              className={`w-7 h-7 text-zinc-500 ${media.isPlaying ? 'animate-spin' : ''}`}
               style={{ animationDuration: '6s' }}
             />
           )}
         </div>
-
-        <div className="flex-1 min-w-0">
-          <MarqueeText
-            text={media.hasMedia ? media.title : 'Nothing Playing'}
-            className="text-[13.5px] font-semibold text-white tracking-tight leading-snug"
-          />
-          <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-zinc-400 truncate">
-            <span className="truncate">
-              {media.hasMedia
-                ? media.artist || 'Unknown Artist'
-                : 'Play media in Spotify, Chrome, or Edge'}
-            </span>
-            {media.hasMedia && media.sourceApp && (
-              <>
-                <span className="text-zinc-600">•</span>
-                <span className="px-1.5 py-[1px] rounded-md bg-white/[0.08] text-[9.5px] font-medium text-zinc-300 shrink-0">
-                  {media.sourceApp}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="pl-1 pr-0.5 shrink-0">
-          <Equalizer
-            isPlaying={media.isPlaying}
-            size="md"
-            accentClass={media.isPlaying ? 'bg-emerald-400' : 'bg-zinc-600'}
-          />
-        </div>
+        {media.hasMedia && <SourceBadge sourceApp={media.sourceApp} />}
       </div>
 
-      {/* Transport Buttons + Real-Time System Volume Bar */}
-      <div className="relative z-10 flex items-center justify-between gap-3 h-[34px] pt-1">
-        <div className="flex items-center gap-1">
+      {/* Center: Title, Artist/Album, Playback Scrubber + Timestamps, Transport Buttons */}
+      <div className="relative z-10 flex-1 min-w-0 flex flex-col justify-between h-[76px]">
+        <div className="min-w-0">
+          <MarqueeText
+            text={media.hasMedia ? media.title : 'Nothing Playing'}
+            className="text-[13.5px] font-semibold text-white tracking-tight leading-tight"
+          />
+          <p className="text-[11px] text-zinc-400 truncate mt-0.5 leading-tight">{subtitle}</p>
+        </div>
+
+        {/* Playback Progress Bar + Elapsed / Remaining Timestamps */}
+        <div className="flex items-center gap-2 w-full">
+          <span className="text-[9.5px] font-medium tabular-nums text-zinc-400 w-[30px] shrink-0">
+            {hasTimeline ? formatDuration(clampedPos) : '--:--'}
+          </span>
+          <div className="relative flex-1 h-[3.5px] rounded-full bg-white/15 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-white transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <span className="text-[9.5px] font-medium tabular-nums text-zinc-400 w-[34px] text-right shrink-0">
+            {hasTimeline ? `-${formatDuration(remainingSec)}` : '--:--'}
+          </span>
+        </div>
+
+        {/* Clean White Transport Icons */}
+        <div className="flex items-center justify-center gap-4 pt-0.5">
           <motion.button
             type="button"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.9 }}
+            whileHover={{ scale: 1.12 }}
+            whileTap={{ scale: 0.88 }}
             onClick={() => onMediaControl('prev')}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+            className="w-6 h-6 rounded-full flex items-center justify-center text-zinc-200 hover:text-white transition-colors"
             title="Previous Track"
           >
             <SkipBack className="w-4 h-4 fill-current" />
@@ -130,60 +143,39 @@ export const MediaPanel: React.FC<MediaPanelProps> = ({
 
           <motion.button
             type="button"
-            whileHover={{ scale: 1.07 }}
-            whileTap={{ scale: 0.9 }}
+            whileHover={{ scale: 1.12 }}
+            whileTap={{ scale: 0.88 }}
             onClick={() => onMediaControl('playPause')}
-            className="w-9 h-8 rounded-full bg-white text-black flex items-center justify-center shadow-sm hover:bg-zinc-100 transition-colors"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-white hover:bg-white/10 transition-colors"
             title={media.isPlaying ? 'Pause' : 'Play'}
           >
             {media.isPlaying ? (
-              <Pause className="w-4 h-4 fill-current" />
+              <Pause className="w-[18px] h-[18px] fill-current" />
             ) : (
-              <Play className="w-4 h-4 fill-current ml-0.5" />
+              <Play className="w-[18px] h-[18px] fill-current ml-0.5" />
             )}
           </motion.button>
 
           <motion.button
             type="button"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.9 }}
+            whileHover={{ scale: 1.12 }}
+            whileTap={{ scale: 0.88 }}
             onClick={() => onMediaControl('next')}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+            className="w-6 h-6 rounded-full flex items-center justify-center text-zinc-200 hover:text-white transition-colors"
             title="Next Track"
           >
             <SkipForward className="w-4 h-4 fill-current" />
           </motion.button>
         </div>
+      </div>
 
-        {/* Interactive Master Volume Control */}
-        <div className="flex items-center gap-2 w-[156px] bg-white/[0.06] rounded-full px-2.5 py-1.5 border border-white/[0.06]">
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="text-zinc-300 hover:text-white transition-colors shrink-0"
-            title={muted ? 'Unmute' : 'Mute'}
-          >
-            <VolumeIcon className="w-3.5 h-3.5" />
-          </button>
-
-          <div
-            onMouseDown={handleSliderPointer}
-            onMouseMove={handleSliderDrag}
-            className="relative flex-1 h-1.5 rounded-full bg-white/15 cursor-pointer overflow-hidden"
-            title={`System Volume: ${effectiveVolume}%`}
-          >
-            <motion.div
-              className="absolute inset-y-0 left-0 rounded-full bg-white"
-              initial={false}
-              animate={{ width: `${effectiveVolume}%` }}
-              transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-            />
-          </div>
-
-          <span className="text-[10px] font-medium tabular-nums text-zinc-300 w-[26px] text-right shrink-0">
-            {effectiveVolume}%
-          </span>
-        </div>
+      {/* Right: Bold Dynamic Island Audio Spectrum */}
+      <div className="relative z-10 pr-1 flex items-center justify-center shrink-0">
+        <Equalizer
+          isPlaying={media.isPlaying}
+          size="lg"
+          accentClass={media.isPlaying ? 'bg-white' : 'bg-zinc-600'}
+        />
       </div>
     </div>
   );

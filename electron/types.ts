@@ -3,8 +3,12 @@ export interface MediaInfo {
   isPlaying: boolean;
   title: string;
   artist: string;
+  album: string;
   sourceApp: string;
   thumbnail: string;
+  position: number;
+  duration: number;
+  lastUpdatedMs: number;
 }
 
 export interface SystemState {

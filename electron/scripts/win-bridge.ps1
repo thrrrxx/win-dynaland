@@ -10,13 +10,26 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
 $null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
-$null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$null = [Windows.Storage.Streams.IInputStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
 
 $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and
     $_.GetParameters().Count -eq 1 -and
     $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
 })[0]
+
+# Pre-resolve AsStreamForRead(IInputStream) so System.__ComObject WinRT streams work reliably in PS 5.1
+$asStreamForReadMethod = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsStreamForRead' -and
+    $_.GetParameters().Count -eq 1 -and
+    $_.GetParameters()[0].ParameterType.Name -eq 'IInputStream'
+} | Select-Object -First 1
+
+if (-not $asStreamForReadMethod) {
+    $asStreamForReadMethod = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1
+    } | Select-Object -First 1
+}
 
 function Await-WinRT {
     param($WinRtOp, [Type]$ResultType)
@@ -32,7 +45,7 @@ function Await-WinRT {
 }
 
 function Get-ImageMimeType {
-    param([byte[]]$Bytes, [string]$FallbackContentType)
+    param([byte[]]$Bytes)
     if ($null -ne $Bytes -and $Bytes.Length -ge 12) {
         if ($Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xD8 -and $Bytes[2] -eq 0xFF) {
             return "image/jpeg"
@@ -51,63 +64,32 @@ function Get-ImageMimeType {
             return "image/bmp"
         }
     }
-    if (-not [string]::IsNullOrWhiteSpace($FallbackContentType) -and $FallbackContentType.StartsWith("image/")) {
-        return $FallbackContentType
-    }
-    return "image/jpeg"
+    return "image/png"
 }
 
 function Read-ThumbnailDataUrl {
     param($ThumbRef)
-    if ($null -eq $ThumbRef) { return "" }
+    if ($null -eq $ThumbRef -or $null -eq $asStreamForReadMethod) { return "" }
     $ras = Await-WinRT ($ThumbRef.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
     if ($null -eq $ras) { return "" }
 
+    $netStream = $null
+    $ms = $null
     try {
-        $bytes = $null
-        $size = [uint32]$ras.Size
-
-        # Primary: WinRT DataReader directly from IRandomAccessStream (most reliable for Spotify & UWP apps)
-        if ($size -gt 0 -and $size -lt 4194304) {
-            try {
-                $ras.Seek(0)
-                $inputStream = $ras.GetInputStreamAt(0)
-                $reader = New-Object Windows.Storage.Streams.DataReader($inputStream)
-                $loaded = Await-WinRT ($reader.LoadAsync($size)) ([uint32])
-                if ($loaded -gt 0) {
-                    $buf = New-Object byte[] $loaded
-                    $reader.ReadBytes($buf)
-                    $bytes = $buf
-                }
-                $reader.Dispose()
-                $inputStream.Dispose()
-            } catch {
-                $bytes = $null
-            }
-        }
-
-        # Fallback: .NET AsStreamForRead (useful when stream reports Size=0 before reading)
-        if ($null -eq $bytes -or $bytes.Length -eq 0) {
-            try {
-                $ras.Seek(0)
-                $netStream = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($ras)
-                $ms = New-Object System.IO.MemoryStream
-                $netStream.CopyTo($ms)
-                $bytes = $ms.ToArray()
-                $ms.Dispose()
-                $netStream.Dispose()
-            } catch {
-                $bytes = $null
-            }
-        }
+        $netStream = $asStreamForReadMethod.Invoke($null, @($ras))
+        $ms = New-Object System.IO.MemoryStream
+        $netStream.CopyTo($ms)
+        $bytes = $ms.ToArray()
 
         if ($null -ne $bytes -and $bytes.Length -gt 0 -and $bytes.Length -lt 4194304) {
-            $mime = Get-ImageMimeType -Bytes $bytes -FallbackContentType $ras.ContentType
+            $mime = Get-ImageMimeType -Bytes $bytes
             return "data:$mime;base64," + [Convert]::ToBase64String($bytes)
         }
     } catch {
     } finally {
-        $ras.Dispose()
+        if ($null -ne $ms) { $ms.Dispose() }
+        if ($null -ne $netStream) { $netStream.Dispose() }
+        try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($ras) | Out-Null } catch { }
     }
     return ""
 }
@@ -400,13 +382,17 @@ while ($true) {
         } catch { }
     }
 
-    # 5. Sample SMTC Media Session
+    # 5. Sample SMTC Media Session + Timeline
     $session = Get-PreferredSession
     $mediaPlaying = $false
     $hasMedia = $false
     $title = ""
     $artist = ""
+    $albumTitle = ""
     $sourceApp = ""
+    $posSec = 0.0
+    $durSec = 0.0
+    $lastUpdatedMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 
     if ($null -ne $session) {
         try {
@@ -417,11 +403,26 @@ while ($true) {
                 $statusStr = $pb.PlaybackStatus.ToString()
                 $mediaPlaying = ($statusStr -eq "Playing")
             }
+
             $props = Await-WinRT ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
             if ($null -ne $props -and (-not [string]::IsNullOrWhiteSpace($props.Title))) {
                 $hasMedia = $true
                 $title = $props.Title
                 $artist = if ($props.Artist) { $props.Artist } else { $sourceApp }
+                $albumTitle = if ($props.AlbumTitle) { $props.AlbumTitle } else { "" }
+
+                $tl = $session.GetTimelineProperties()
+                if ($null -ne $tl) {
+                    $rawDur = ($tl.EndTime - $tl.StartTime).TotalSeconds
+                    $rawPos = ($tl.Position - $tl.StartTime).TotalSeconds
+                    if ($rawDur -gt 0 -and $rawDur -lt 86400) {
+                        $durSec = [Math]::Round($rawDur, 1)
+                        $posSec = [Math]::Max(0.0, [Math]::Min($durSec, [Math]::Round($rawPos, 1)))
+                        if ($tl.LastUpdatedTime.Year -gt 2000) {
+                            $lastUpdatedMs = $tl.LastUpdatedTime.ToUnixTimeMilliseconds()
+                        }
+                    }
+                }
 
                 $trackKey = "$rawApp|$title|$artist"
                 if ($trackKey -ne $lastTrackKey) {
@@ -430,7 +431,7 @@ while ($true) {
                     $thumbAttempts = 0
                 }
 
-                # Retry fetching thumbnail up to 16 ticks (~4s) because Spotify attaches cover art asynchronously after Title
+                # Retry fetching thumbnail up to 16 ticks (~4s) because Spotify attaches cover art asynchronously
                 if ([string]::IsNullOrEmpty($cachedThumbnail) -and $thumbAttempts -lt 16) {
                     $thumbAttempts++
                     if ($null -ne $props.Thumbnail) {
@@ -448,7 +449,9 @@ while ($true) {
     }
 
     $thumbFlag = if ($cachedThumbnail.Length -gt 0) { $cachedThumbnail.Length } else { 0 }
-    $sig = "$vol|$muted|$acPlugged|$batteryPercent|$hasBattery|$cachedBrightness|$hasMedia|$mediaPlaying|$title|$artist|$sourceApp|$thumbFlag"
+    # Quantize position bucket so signature changes on seek/timeline updates without spamming identical ticks
+    $posSig = [Math]::Round($posSec, 0)
+    $sig = "$vol|$muted|$acPlugged|$batteryPercent|$hasBattery|$cachedBrightness|$hasMedia|$mediaPlaying|$title|$artist|$albumTitle|$sourceApp|$durSec|$posSig|$thumbFlag"
 
     if ($forceEmit -or ($sig -ne $lastSignature)) {
         $lastSignature = $sig
@@ -466,8 +469,12 @@ while ($true) {
                 isPlaying = $mediaPlaying
                 title = $title
                 artist = $artist
+                album = $albumTitle
                 sourceApp = $sourceApp
                 thumbnail = $cachedThumbnail
+                position = $posSec
+                duration = $durSec
+                lastUpdatedMs = $lastUpdatedMs
             }
         } | ConvertTo-Json -Compress
 
